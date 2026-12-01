@@ -52,13 +52,15 @@
     # The 'pc' machine takes at most 255 CPUs; QEMU does not start with more (servers with 256+ threads).
     __lisoq_qemu_cpu: >-
       {{ lisoq_qemu_cpu if (lisoq_qemu_cpu is truthy) else ([ansible_processor_vcpus | default(1) | int, 255] | min) }}
+    # Address of the forwarded SSH/RDP ports on the server: empty means all addresses.
+    __lisoq_hostfwd_addr: "{{ '127.0.0.1' if (lisoq_qemu_forward_type == 'local') else '' }}"
     __lisoq_qemu_vnc_port: '{{ (lisoq_qemu_args_port_vnc | int < 5900) | ternary(5901, lisoq_qemu_args_port_vnc | int) }}'
     # The QEMU of this role: '-name lisoq'; older role versions are recognised by the SSH port forwarding.
     # Other VMs on the host (e.g. from libvirt) do not count.
     # An extended regular expression for the command line (see qemu_running.yml).
     __lisoq_qemu_pattern: >-
       (.*/)?qemu-system-x86_64 .*(-name lisoq( |$)
-      {%- if lisoq_qemu_args_port_ssh is truthy %}|hostfwd=tcp::{{ lisoq_qemu_args_port_ssh }}-{% endif %})
+      {%- if lisoq_qemu_args_port_ssh is truthy %}|hostfwd=tcp:[0-9.]*:{{ lisoq_qemu_args_port_ssh }}-{% endif %})
     # Firewall ports = the ports QEMU actually listens on: SSH/RDP forwarding if set, and the VNC port
     # after the same correction as below (values under 5900 mean 5901).
     __lisoq_acl_ports: >-
@@ -122,6 +124,7 @@
       ({{ [lisoq_qemu_args_port_ssh, lisoq_qemu_args_port_rdp] | select('truthy') | join(', ') }}) over IPv4 only.
       To reach them from this host, add its IPv4 address to lisoq_firewall_acl_ipv4_white.
   when: (lisoq_firewall_acl_enable | bool) and (':' in __lisoq_ansible_ip) and
+        (lisoq_qemu_forward_type == 'share') and
         ((lisoq_qemu_args_port_ssh is truthy) or (lisoq_qemu_args_port_rdp is truthy))
 
 # Otherwise the start tasks are all skipped and the play "succeeds" without a VM.
@@ -147,6 +150,16 @@
   ansible.builtin.fail:
     msg: "lisoq_qemu_vnc_type must be 'local' or 'share', got '{{ lisoq_qemu_vnc_type }}'."
   when: lisoq_qemu_vnc_type not in ['local', 'share']
+
+- name: Check lisoq_qemu_forward_type
+  ansible.builtin.fail:
+    msg: "lisoq_qemu_forward_type must be 'share' or 'local', got '{{ lisoq_qemu_forward_type }}'."
+  when: lisoq_qemu_forward_type not in ['share', 'local']
+
+- name: Check lisoq_qemu_serial
+  ansible.builtin.fail:
+    msg: "lisoq_qemu_serial must be '', 'file' or 'socket', got '{{ lisoq_qemu_serial }}'."
+  when: (lisoq_qemu_serial | default('', true)) not in ['', 'file', 'socket']
 
 - name: We use fail if we do not have enough RAM
   ansible.builtin.fail:
@@ -317,12 +330,12 @@
 
 - name: Add net user options to qemu_args. Only port {{ lisoq_qemu_args_port_ssh }}
   ansible.builtin.set_fact:
-    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -net user,hostfwd=tcp::{{ lisoq_qemu_args_port_ssh }}-:{{ lisoq_iso_file_ssh_port }}'
+    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -net user,hostfwd=tcp:{{ __lisoq_hostfwd_addr }}:{{ lisoq_qemu_args_port_ssh }}-:{{ lisoq_iso_file_ssh_port }}'
   when: (lisoq_qemu_args_port_ssh is truthy) and (lisoq_qemu_args_port_rdp is falsy)
 
 - name: Add net user options to qemu_args. Only port {{ lisoq_qemu_args_port_rdp }}
   ansible.builtin.set_fact:
-    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -net user,hostfwd=tcp::{{ lisoq_qemu_args_port_rdp }}-:{{ lisoq_qemu_args_port_rdp }}'
+    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -net user,hostfwd=tcp:{{ __lisoq_hostfwd_addr }}:{{ lisoq_qemu_args_port_rdp }}-:{{ lisoq_qemu_args_port_rdp }}'
   when: (lisoq_qemu_args_port_ssh is falsy) and (lisoq_qemu_args_port_rdp is truthy)
 
 - name: Add net user options to qemu_args. Both ports - {{ lisoq_qemu_args_port_ssh }} and {{ lisoq_qemu_args_port_rdp }}
@@ -331,9 +344,9 @@
     __lisoq_qemu_cmd: >-
       {{ __lisoq_qemu_cmd }} -net user,
       {#- -#}
-      hostfwd=tcp::{{ lisoq_qemu_args_port_ssh }}-:{{ lisoq_iso_file_ssh_port }},
+      hostfwd=tcp:{{ __lisoq_hostfwd_addr }}:{{ lisoq_qemu_args_port_ssh }}-:{{ lisoq_iso_file_ssh_port }},
       {#- -#}
-      hostfwd=tcp::{{ lisoq_qemu_args_port_rdp }}-:{{ lisoq_qemu_args_port_rdp }}
+      hostfwd=tcp:{{ __lisoq_hostfwd_addr }}:{{ lisoq_qemu_args_port_rdp }}-:{{ lisoq_qemu_args_port_rdp }}
   when: (lisoq_qemu_args_port_ssh is truthy) and (lisoq_qemu_args_port_rdp is truthy)
 
 # Without forwarded ports the VM still gets the user network backend (NAT): '-net nic' alone leaves it without
@@ -609,6 +622,29 @@
   ansible.builtin.set_fact:
     __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -vnc :{{ __lisoq_qemu_vnc_port | int - 5900 }}'
   when: lisoq_qemu_vnc_type == 'share'
+
+# The sockets and the log are in the work directory, which only its owner can enter. A socket left by a QEMU that
+# was killed is replaced when QEMU starts.
+- name: Add the QEMU monitor socket to qemu_args.
+  ansible.builtin.set_fact:
+    __lisoq_qemu_cmd: >-
+      {{ __lisoq_qemu_cmd }} -monitor {{ ('unix:' ~ __lisoq_work_dir ~ '/monitor.sock,server=on,wait=off') | quote }}
+  when: (lisoq_qemu_monitor | bool)
+
+# 'file' works with every QEMU but is write-only; the socket with a log needs QEMU 2.6 or newer (not the static 2.2).
+- name: Add the serial port log to qemu_args.
+  ansible.builtin.set_fact:
+    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -serial {{ ("file:" ~ __lisoq_work_dir ~ "/serial.log") | quote }}'
+  when: lisoq_qemu_serial == 'file'
+
+- name: Add the serial port socket to qemu_args.
+  ansible.builtin.set_fact:
+    __lisoq_qemu_cmd: >-
+      {{ __lisoq_qemu_cmd }}
+      -chardev {{ ('socket,id=lisoq_serial,path=' ~ __lisoq_work_dir ~ '/serial.sock,server=on,wait=off,logfile='
+                   ~ __lisoq_work_dir ~ '/serial.log') | quote }}
+      -serial chardev:lisoq_serial
+  when: lisoq_qemu_serial == 'socket'
 
 - name: Add option to boot qemu from ISO to qemu_args.
   ansible.builtin.set_fact:

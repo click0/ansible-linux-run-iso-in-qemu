@@ -25,6 +25,9 @@ lisoq_qemu_args_port_ssh: '1022'  # ssh port forwarding
 lisoq_qemu_args_port_rdp: '3389'  # RDP port forwarding
 lisoq_qemu_args_port_vnc: '5901'  # VNC port forwarding
 lisoq_qemu_vnc_type: 'local' # 'local' (127.0.0.1 only) or 'share' (all addresses)
+lisoq_qemu_forward_type: 'share' # SSH/RDP ports: 'share' (all addresses) or 'local' (127.0.0.1 only, via an SSH tunnel)
+lisoq_qemu_monitor: false # QEMU monitor on the socket monitor.sock in the work directory
+lisoq_qemu_serial: '' # serial port COM1: '' (VNC console), 'file' (serial.log), 'socket' (serial.sock + serial.log, QEMU 2.6+)
 lisoq_qemu_install: false
 lisoq_qemu_ram: '1024' # in MiB (mebibyte)
 lisoq_qemu_cpu: '' # all CPU - autodetect

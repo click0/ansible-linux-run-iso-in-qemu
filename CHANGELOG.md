@@ -8,6 +8,19 @@ and this project uses [Semantic Versioning](https://semver.org/) with plain `X.Y
 
 ## [Unreleased]
 
+### Added
+
+- `lisoq_qemu_forward_type: local` binds the forwarded SSH and RDP ports to `127.0.0.1`, to be reached through an
+  SSH tunnel (default `share`: all addresses, as before).
+- `lisoq_qemu_monitor: true` opens the QEMU monitor on `monitor.sock` in the work directory: power off, reset or
+  change the ISO without stopping QEMU.
+- `lisoq_qemu_serial` sends the serial port COM1 of the VM to `serial.log` (`file`, every QEMU) or to `serial.sock`
+  with a log (`socket`, QEMU 2.6 or newer).
+
+### Changed
+
+- README: the VM gets IPv6 from QEMU 2.6 or newer; why `-cpu max`, `cache=unsafe` and virtio are not for this role.
+
 ## [1.8.2] - 2026-11-11
 
 ### Fixed
