@@ -341,8 +341,21 @@ The first one that is set wins: local, then remote, then URL. To use your own IS
 | `lisoq_qemu_args_port_rdp` | `3389` | Port on the server forwarded to port `3389` of the VM (RDP). Empty: no forwarding |
 | `lisoq_qemu_args_port_vnc` | `5901` | Port of the VNC console of the VM (screen and keyboard). Values below 5900 mean 5901 |
 | `lisoq_qemu_vnc_type` | `local` | `local`: VNC listens on `127.0.0.1` only. `share`: on all addresses |
+| `lisoq_qemu_forward_type` | `share` | `share`: the SSH and RDP ports listen on all addresses. `local`: on `127.0.0.1` only, reach them through an SSH tunnel |
+| `lisoq_qemu_monitor` | `false` | QEMU monitor on the socket `monitor.sock` in the work directory: power off, reset, change the ISO without a restart |
+| `lisoq_qemu_serial` | `''` | Serial port COM1 of the VM. `''`: on the VNC console. `file`: written to `serial.log` in the work directory. `socket`: `serial.sock` to type into, and `serial.log` (QEMU 2.6 or newer, not the static QEMU 2.2) |
 
 - The SSH and RDP ports are forwarded **over IPv4 only**: QEMU user networking takes no IPv6 address for them.
+- The VM itself gets IPv6 from QEMU 2.6 or newer (outgoing only, and only if the server has IPv6). The static
+  QEMU 2.2 gives it IPv4 only.
+- `lisoq_qemu_forward_type: local` keeps the SSH and RDP ports off the network without the firewall ACL, for
+  example on a server without iptables: `ssh -L 1022:127.0.0.1:1022 root@SERVER`, then `ssh -p 1022 root@127.0.0.1`.
+- The monitor socket, the serial socket and the log are in the work directory (`/mnt/lisoq` by default, see
+  [RAM disk and work directory](#ram-disk-and-work-directory)), which only its owner can enter. With them enabled,
+  the VNC console no longer shows the monitor and the serial port. `socat` is needed to use the sockets.
+- What the serial port shows depends on the system in the VM: FreeBSD with the serial console enabled, Linux with
+  `console=ttyS0` on the kernel command line. A boot log without VNC, and a login on the serial port of an
+  installed system.
 - With `lisoq_qemu_vnc_type: share` newer QEMU (e.g. 10.0) listens on IPv6 too; the static QEMU 2.2 listens on
   IPv4 only.
 - Without both forwarded ports the VM still has the user network (NAT) and Internet access; only the VNC port is
@@ -603,6 +616,8 @@ lisoq_firewall_acl_enable: true
 | VNC console, `lisoq_qemu_vnc_type: share` | a VNC viewer on `SERVER:5901` from a whitelisted address |
 | RDP (Windows in the VM) | an RDP client on `SERVER:3389` |
 | Stop the VM | shut the system down inside the VM, or on the server: `pkill -f 'name liso[q]'` |
+| Power off, reset, change the ISO (`lisoq_qemu_monitor: true`) | `socat - UNIX-CONNECT:/mnt/lisoq/monitor.sock`, then `system_powerdown`, `system_reset`, `change ide1-cd0 /path/other.iso` or `quit` |
+| Serial console (`lisoq_qemu_serial: socket`) | `socat -,rawer,escape=0x1d UNIX-CONNECT:/mnt/lisoq/serial.sock`, leave with `Ctrl+]`; the log is `/mnt/lisoq/serial.log` |
 | Apply new settings | stop the VM, then run the playbook again |
 | Boot the installed OS | leave the rescue mode in the hoster's panel and reboot the server |
 
@@ -733,6 +748,14 @@ kernel messages, an initramfs or single-user prompt, the login. This is what an 
 - **"not enough RAM".** The server needs at least 512 MiB in total and `lisoq_ramdisk_size` + `lisoq_qemu_ram`;
   lower `lisoq_qemu_ram` (at least 256) or the RAM disk size.
 - **The VM is very slow.** KVM is not available (the role prints a message); QEMU emulates the CPU in software.
+  QEMU from the packages (checked with 8.2) already runs one thread per CPU of the VM then; there is nothing to add.
+- **`-cpu max` without KVM.** Do not add it to `lisoq_qemu_args` for FreeBSD: in software emulation the ZFS code
+  for the extra CPU instructions can panic. The default CPU model of QEMU is safe.
+- **`cache=unsafe` and `virtio`.** Not for this role: the VM writes to the real disks, and a crash of the server
+  would lose what `cache=unsafe` kept in memory; Windows installers and older ISOs have no virtio drivers, and the
+  device names would change (`vtnet0`, `vtbd0`).
+- **"Invalid parameter 'logfile'".** `lisoq_qemu_serial: socket` needs QEMU 2.6 or newer; with the static QEMU 2.2
+  use `file`.
 - **EL 8 / 9 and `lisoq_qemu_install`.** Not supported, the role fails with a hint: use the static QEMU.
 - **The work directory is refused.** It was created by another user or is writable by others; remove it and re-run.
 - **Disks larger than 2 TiB.** Fully usable in BIOS mode; UEFI is only needed if the OS must boot in UEFI mode.
