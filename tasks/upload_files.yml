@@ -311,5 +311,5 @@
         dest: '{{ __lisoq_work_dir }}'
         remote_src: true
         extra_opts: '{{ [] if (__lisoq_static_url is search("[.]zip$")) else ["--no-same-owner", "--no-overwrite-dir"] }}'
-        creates: '{{ __lisoq_work_dir }}/qemu-system-x86_64'
+        creates: '{{ __lisoq_static_bin }}'
       when: (__lisoq_static_url is truthy) and (__lisoq_checksum_static is falsy)

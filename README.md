@@ -230,6 +230,7 @@ inventory, play `vars` / `vars_files`, role `vars` or params, `include_role` `va
 | `lisoq_qemu_static_custom_enable` | `false` | Use the universal Linux QEMU binary with statically compiled libraries. Takes precedence over `lisoq_qemu_install` |
 | `lisoq_qemu_static_custom_local` | `''` | Path on the control node to the static QEMU archive (tar.gz); it is uploaded to the server |
 | `lisoq_qemu_static_custom_url` | `https://support.org.ua/Soft/vKVM/orig/vkvm.tar.gz` | URL of the static QEMU archive, used when `_local` is empty |
+| `lisoq_qemu_static_custom_bin` | `qemu-system-x86_64` | Path inside the archive to the QEMU binary, e.g. `bin/qemu-system-x86_64` |
 | `lisoq_qemu_static_custom_relative_dir` | `/share/qemu/` | Path inside the archive to the auxiliary files (BIOS, keymaps). Slashes at the ends are optional; empty means `share/qemu` |
 | `lisoq_qemu_install` | `false` | Install QEMU (`qemu-system-x86`) from the package repository |
 | `lisoq_qemu_args` | see below | Base QEMU command line arguments |
@@ -255,6 +256,23 @@ flowchart TD
 - Since 1.2.1 `lisoq_qemu_enable` is enforced: before, QEMU was started regardless of it. Set it to `true`
   explicitly.
 - Mirrors of the default static QEMU archive are listed in [`defaults/main.yml`](defaults/main.yml).
+- The default archive is QEMU 2.2. A newer QEMU 11.1.2 for any Linux with glibc 2.27 or newer (Debian 10,
+  Ubuntu 18.04, EL 8 and newer; not EL 7) is built by [takumin/qemu-bin](https://github.com/takumin/qemu-bin):
+  only glibc comes from the system, the other libraries are in the archive. It has VNC and the user network,
+  and the serial port socket (`lisoq_qemu_serial: socket`) works with it:
+
+  ```yaml
+  lisoq_qemu_static_custom_enable: true
+  lisoq_qemu_static_custom_url: 'https://github.com/takumin/qemu-bin/releases/download/v2026.10.22/qemu-x86_64-linux-gnu.tar.gz'
+  lisoq_qemu_static_custom_bin: 'bin/qemu-system-x86_64'
+  lisoq_checksum_enable: true
+  lisoq_qemu_static_custom_checksum: 'sha256:57524261a242b4816f3790e5118a312bae9ccf7d23eee8a53c1b8a9a3001ddd7'
+  ```
+
+  The archive is 37 MiB and takes about 400 MiB when extracted (mostly firmware of other architectures), in
+  RAM on a rescue system: with `lisoq_ramdisk_enable: true` add that to `lisoq_ramdisk_size`. A newer release
+  needs its own URL and checksum (the `sha256` of the file). UEFI still comes from
+  `lisoq_qemu_static_custom_uefi_url`.
 - The default `lisoq_qemu_args`:
 
   ```yaml

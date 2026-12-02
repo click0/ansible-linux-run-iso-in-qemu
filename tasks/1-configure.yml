@@ -309,10 +309,13 @@
 # is world-writable (tmpfs root, /tmp fallback) and existing files are reused on re-runs, so another
 # local user could otherwise plant a binary or an ISO there. See upload_files.yml.
 # Static QEMU runs in its data directory (BIOS, keymaps): lisoq_qemu_static_custom_relative_dir inside the
-# work directory, with or without leading/trailing slashes.
+# work directory, with or without leading/trailing slashes. The binary is lisoq_qemu_static_custom_bin there.
 - name: Set the work directory of the role
   ansible.builtin.set_fact:
     __lisoq_work_dir: '{{ __lisoq_ramdisk_dir }}/lisoq'
+    __lisoq_static_bin: >-
+      {{ __lisoq_ramdisk_dir }}/lisoq/{{ lisoq_qemu_static_custom_bin | default('', true)
+         | regex_replace('^/+', '') | default('qemu-system-x86_64', true) }}
     __lisoq_static_data_dir: >-
       {{ __lisoq_ramdisk_dir }}/lisoq/{{ lisoq_qemu_static_custom_relative_dir | default('', true)
          | regex_replace('^/+|/+$', '') | default('share/qemu', true) }}
@@ -356,16 +359,12 @@
     __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -net user'
   when: (lisoq_qemu_args_port_ssh is falsy) and (lisoq_qemu_args_port_rdp is falsy)
 
-- name: Add keyboard layot option to qemu_args.
+# The keymap file is looked up in the data directory (-L for static QEMU); en-us is the 'common' keymap plus the
+# shifted symbols. The former 'keymaps/common' worked only with the static QEMU 2.2.
+- name: Add keyboard layout option to qemu_args.
   ansible.builtin.set_fact:
     __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -k en-us'
-  when: (__lisoq_qemu_package | bool)
-
-- name: Add keyboard layot option to qemu_args (if using qemu-static-custom).
-  ansible.builtin.set_fact:
-    # broken keymaps
-    __lisoq_qemu_cmd: '{{ __lisoq_qemu_cmd }} -k keymaps/common'
-  when: (__lisoq_static_local is truthy) or (__lisoq_static_url is truthy)
+  when: (__lisoq_qemu_package | bool) or (__lisoq_static_local is truthy) or (__lisoq_static_url is truthy)
 
 - name: Add the local ISO option to qemu_args.
   ansible.builtin.set_fact:
