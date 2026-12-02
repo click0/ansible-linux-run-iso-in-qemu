@@ -32,7 +32,7 @@
     # chdir: '-k keymaps/common' is relative to the data directory.
     - name: Starting qemu qemu-system-x86_64
       ansible.builtin.command: >-
-        {{ (__lisoq_work_dir ~ '/qemu-system-x86_64') | quote }}
+        {{ __lisoq_static_bin | quote }}
         -L {{ __lisoq_static_data_dir | quote }}
         {{ __lisoq_qemu_cmd }}
       args:

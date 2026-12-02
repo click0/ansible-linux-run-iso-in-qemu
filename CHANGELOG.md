@@ -8,6 +8,18 @@ and this project uses [Semantic Versioning](https://semver.org/) with plain `X.Y
 
 ## [Unreleased]
 
+### Added
+
+- `lisoq_qemu_static_custom_bin`: path to the QEMU binary inside the static QEMU archive (default
+  `qemu-system-x86_64`, as before), e.g. `bin/qemu-system-x86_64`.
+- README and `defaults/main.yml`: a newer QEMU 11.1.2 from [takumin/qemu-bin](https://github.com/takumin/qemu-bin)
+  as an alternative to the static QEMU 2.2 archive (any Linux with glibc 2.27 or newer).
+
+### Fixed
+
+- Static QEMU got `-k keymaps/common`, which only the static QEMU 2.2 accepts: a newer QEMU failed to start
+  ("could not find keymap file"). Every QEMU now gets `-k en-us`.
+
 ## [1.9.0] - 2026-12-01
 
 ### Added
