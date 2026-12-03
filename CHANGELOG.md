@@ -8,6 +8,11 @@ and this project uses [Semantic Versioning](https://semver.org/) with plain `X.Y
 
 ## [Unreleased]
 
+### Added
+
+- Release workflow on GitHub Actions (`.github/workflows/release.yml`, run by hand): tags a commit of master with
+  the version and creates the GitHub release from the section of that version in CHANGELOG.md.
+
 ## [1.10.0] - 2026-12-02
 
 ### Added
