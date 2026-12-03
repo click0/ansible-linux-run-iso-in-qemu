@@ -1,0 +1,68 @@
+name: Release
+
+# Run by hand: Actions -> Release -> Run workflow (or the REST API workflow_dispatch). Tags a commit of master
+# with the version (a plain X.Y.Z tag, the version Ansible Galaxy imports) and creates the GitHub release with
+# the section of that version from CHANGELOG.md. The section must already be in CHANGELOG.md at that commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version X.Y.Z; CHANGELOG.md has its section "## [X.Y.Z]"'
+        required: true
+        type: string
+      target:
+        description: 'Commit of master to tag; empty: the commit the workflow runs on'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and GitHub release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check the version, the commit and the changelog
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -eu
+          fail() { echo "::error::$*"; exit 1; }
+          echo "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || fail "version '$VERSION' is not X.Y.Z"
+          sha=$(git rev-parse --verify --quiet "${TARGET:-$GITHUB_SHA}^{commit}") \
+            || fail "commit '${TARGET}' not found"
+          git merge-base --is-ancestor "$sha" origin/master || fail "commit $sha is not on master"
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+            fail "tag $VERSION already exists"
+          fi
+          git show "$sha:CHANGELOG.md" > changelog.md
+          # The section: from '## [VERSION]' to the next '## [' heading, without blank lines at the ends.
+          awk -v h="## [$VERSION]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' changelog.md \
+            | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}' > notes.md
+          [ -s notes.md ] || fail "CHANGELOG.md at $sha has no section '## [$VERSION]'"
+          link=$(grep -F "[$VERSION]: " changelog.md | head -n 1 | cut -d ' ' -f 2-)
+          if [ -n "$link" ]; then printf '\n**Full Changelog**: %s\n' "$link" >> notes.md; fi
+          cat notes.md
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ steps.check.outputs.sha }}
+        run: gh release create "$VERSION" --target "$SHA" --title "$VERSION" --notes-file notes.md
